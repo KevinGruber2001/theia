@@ -15,8 +15,11 @@
 // *****************************************************************************
 
 import { expect } from 'chai';
+import { Container } from 'inversify';
 import { MockLogger } from './test/mock-logger.js';
-import { setRootLogger, unsetRootLogger, Logger, LogLevel, Log } from './logger.js';
+import { setRootLogger, unsetRootLogger, Logger, LogLevel, Log, ILogger, LoggerFactory, LoggerName } from './logger.js';
+import { ILoggerServer } from './logger-protocol.js';
+import { LoggerWatcher } from './logger-watcher.js';
 import { DefaultLoggerSanitizer, LoggerSanitizer } from './logger-sanitizer.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -278,5 +281,58 @@ describe('logger', () => {
                 expect(formatted).to.equal('{"key":"test","value": INVALID}');
             });
         });
+    });
+});
+
+describe('Logger level updates', () => {
+
+    let levels: Map<string, number>;
+    let watcher: LoggerWatcher;
+    let createLogger: (name: string) => ILogger;
+
+    /** Lets the pending promise callbacks of the loggers run. */
+    const tick = (): Promise<void> => new Promise(resolve => setTimeout(resolve));
+
+    beforeEach(() => {
+        levels = new Map([['foo', LogLevel.INFO], ['bar', LogLevel.INFO]]);
+        const container = new Container();
+        container.bind(LoggerWatcher).toSelf().inSingletonScope();
+        container.bind(ILoggerServer).toConstantValue(<Partial<ILoggerServer>>{
+            child: async () => { },
+            getLogLevel: async (name: string) => levels.get(name)!
+        });
+        container.bind(LoggerFactory).toFactory(ctx => (name: string) => {
+            const child = new Container({ defaultScope: 'Singleton' });
+            child.parent = ctx.container;
+            child.bind(ILogger).to(Logger).inTransientScope();
+            child.bind(LoggerName).toConstantValue(name);
+            return child.get(ILogger);
+        });
+        watcher = container.get(LoggerWatcher);
+        createLogger = container.get(LoggerFactory);
+    });
+
+    it('applies a level change only to the logger with that name', async () => {
+        const foo = createLogger('foo');
+        const bar = createLogger('bar');
+        await tick();
+
+        watcher.getLoggerClient().onLogLevelChanged({ loggerName: 'foo', newLogLevel: LogLevel.DEBUG });
+        await tick();
+
+        expect(await foo.getLogLevel()).to.equal(LogLevel.DEBUG);
+        expect(await bar.getLogLevel()).to.equal(LogLevel.INFO);
+    });
+
+    it('refetches the level of every logger when the config changes', async () => {
+        const foo = createLogger('foo');
+        const bar = createLogger('bar');
+        levels.set('foo', LogLevel.WARN);
+        levels.set('bar', LogLevel.ERROR);
+
+        watcher.getLoggerClient().onLogConfigChanged();
+
+        expect(await foo.getLogLevel()).to.equal(LogLevel.WARN);
+        expect(await bar.getLogLevel()).to.equal(LogLevel.ERROR);
     });
 });
