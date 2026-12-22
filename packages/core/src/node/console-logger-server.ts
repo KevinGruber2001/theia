@@ -86,8 +86,10 @@ export class ConsoleLoggerServer implements ILoggerServer {
         }
     }
 
-    async child(name: string): Promise<void> {
-        this.setLogLevel(name, this.cli.logLevelFor(name));
+    /**
+     * No-op: this server keeps no per-logger state. The calling logger fetches its level with `getLogLevel` right afterwards.
+     */
+    async child(_name: string): Promise<void> {
     }
 
     dispose(): void { }

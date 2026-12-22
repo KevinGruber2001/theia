@@ -56,4 +56,14 @@ describe('ConsoleLoggerServer', function (): void {
         logLevelCliContribution.changeLogLevel(LogLevel.WARN);
         expect(await server.getLogLevel('test-logger')).eq(LogLevel.WARN);
     });
+
+    it('should not notify the clients when a child logger is created', async function (): Promise<void> {
+        const changedLoggers: string[] = [];
+        server.setClient({
+            onLogLevelChanged: event => changedLoggers.push(event.loggerName),
+            onLogConfigChanged: () => { }
+        });
+        await server.child('test-logger');
+        expect(changedLoggers).to.be.empty;
+    });
 });
