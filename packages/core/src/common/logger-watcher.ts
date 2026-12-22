@@ -36,17 +36,17 @@ export class LoggerWatcher {
      * Listeners by logger name, so that a level change only reaches the loggers with that name
      * instead of every logger.
      */
-    protected readonly listeners = new Map<string, Set<LoggerLevelListener>>();
+    protected readonly loggerLevelListeners = new Map<string, Set<LoggerLevelListener>>();
 
     getLoggerClient(): ILoggerClient {
         return {
             onLogLevelChanged: event => {
                 this.onLogLevelChangedEmitter.fire(event);
-                this.listeners.get(event.loggerName)?.forEach(listener => this.notify(() => listener.onLogLevelChanged(event.newLogLevel)));
+                this.loggerLevelListeners.get(event.loggerName)?.forEach(listener => this.notify(() => listener.onLogLevelChanged(event.newLogLevel)));
             },
             onLogConfigChanged: () => {
                 this.onLogConfigChangedEmitter.fire();
-                this.listeners.forEach(listeners => listeners.forEach(listener => this.notify(() => listener.onLogConfigChanged())));
+                this.loggerLevelListeners.forEach(listeners => listeners.forEach(listener => this.notify(() => listener.onLogConfigChanged())));
             },
         };
     }
@@ -65,16 +65,16 @@ export class LoggerWatcher {
      * Notifies the given listener about level changes of the logger with the given name and about config changes.
      */
     watchLogger(name: string, listener: LoggerLevelListener): Disposable {
-        let listeners = this.listeners.get(name);
+        let listeners = this.loggerLevelListeners.get(name);
         if (!listeners) {
             listeners = new Set();
-            this.listeners.set(name, listeners);
+            this.loggerLevelListeners.set(name, listeners);
         }
         listeners.add(listener);
         return Disposable.create(() => {
             listeners.delete(listener);
-            if (listeners.size === 0 && this.listeners.get(name) === listeners) {
-                this.listeners.delete(name);
+            if (listeners.size === 0 && this.loggerLevelListeners.get(name) === listeners) {
+                this.loggerLevelListeners.delete(name);
             }
         });
     }
