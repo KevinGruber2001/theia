@@ -15,23 +15,58 @@
 // *****************************************************************************
 
 import { injectable } from 'inversify';
+import { Disposable } from './disposable.js';
 import { Emitter, Event } from './event.js';
 import { ILoggerClient, ILogLevelChangedEvent } from './logger-protocol.js';
+
+/**
+ * Receives the log level changes of one named logger, see {@link LoggerWatcher.watchLogger}.
+ */
+export interface LoggerLevelListener {
+    /** The backend reports a new log level for the watched logger name. */
+    onLogLevelChanged(newLogLevel: number): void;
+    /** The log configuration changed, so the level of any logger may have changed. */
+    onLogConfigChanged(): void;
+}
 
 @injectable()
 export class LoggerWatcher {
 
+    /**
+     * Listeners by logger name, so that a level change only reaches the loggers with that name
+     * instead of every logger.
+     */
+    protected readonly listeners = new Map<string, Set<LoggerLevelListener>>();
+
     getLoggerClient(): ILoggerClient {
-        const logLevelEmitter = this.onLogLevelChangedEmitter;
-        const logConfigEmitter = this.onLogConfigChangedEmitter;
         return {
-            onLogLevelChanged(event: ILogLevelChangedEvent): void {
-                logLevelEmitter.fire(event);
+            onLogLevelChanged: event => {
+                this.onLogLevelChangedEmitter.fire(event);
+                this.listeners.get(event.loggerName)?.forEach(listener => listener.onLogLevelChanged(event.newLogLevel));
             },
-            onLogConfigChanged(): void {
-                logConfigEmitter.fire();
+            onLogConfigChanged: () => {
+                this.onLogConfigChangedEmitter.fire();
+                this.listeners.forEach(listeners => listeners.forEach(listener => listener.onLogConfigChanged()));
             },
         };
+    }
+
+    /**
+     * Notifies the given listener about level changes of the logger with the given name and about config changes.
+     */
+    watchLogger(name: string, listener: LoggerLevelListener): Disposable {
+        let listeners = this.listeners.get(name);
+        if (!listeners) {
+            listeners = new Set();
+            this.listeners.set(name, listeners);
+        }
+        listeners.add(listener);
+        return Disposable.create(() => {
+            listeners.delete(listener);
+            if (listeners.size === 0 && this.listeners.get(name) === listeners) {
+                this.listeners.delete(name);
+            }
+        });
     }
 
     protected onLogLevelChangedEmitter = this.createLoggerEmitter<ILogLevelChangedEvent>();

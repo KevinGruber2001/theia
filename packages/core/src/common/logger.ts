@@ -260,18 +260,17 @@ export class Logger implements ILogger {
         /* Fetch the log level so it's cached in the frontend.  */
         this._logLevel = this.created.then(_ => this.server.getLogLevel(this.name));
 
-        /* Update the log level if it changes in the backend. */
-        this.loggerWatcher.onLogLevelChanged(event => {
-            this.created.then(() => {
-                if (event.loggerName === this.name) {
-                    this._logLevel = Promise.resolve(event.newLogLevel);
-                }
-            });
-        });
-
-        /* Refetch log level if overall config in backend changed. */
-        this.loggerWatcher.onLogConfigChanged(() => {
-            this._logLevel = this.created.then(_ => this.server.getLogLevel(this.name));
+        this.loggerWatcher.watchLogger(this.name, {
+            /* Update the log level if it changes in the backend. */
+            onLogLevelChanged: newLogLevel => {
+                this.created.then(() => {
+                    this._logLevel = Promise.resolve(newLogLevel);
+                });
+            },
+            /* Refetch log level if overall config in backend changed. */
+            onLogConfigChanged: () => {
+                this._logLevel = this.created.then(_ => this.server.getLogLevel(this.name));
+            }
         });
     }
 

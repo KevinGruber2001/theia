@@ -16,9 +16,29 @@
 
 import { expect } from 'chai';
 import * as sinon from 'sinon';
-import { LoggerWatcher } from './logger-watcher.js';
+import { LoggerLevelListener, LoggerWatcher } from './logger-watcher.js';
+import { LogLevel } from './logger-protocol.js';
+
+class RecordingListener implements LoggerLevelListener {
+    readonly levels: number[] = [];
+    configChanges = 0;
+
+    onLogLevelChanged(newLogLevel: number): void {
+        this.levels.push(newLogLevel);
+    }
+
+    onLogConfigChanged(): void {
+        this.configChanges++;
+    }
+}
 
 describe('LoggerWatcher', () => {
+
+    let watcher: LoggerWatcher;
+
+    beforeEach(() => {
+        watcher = new LoggerWatcher();
+    });
 
     afterEach(() => {
         sinon.restore();
@@ -26,7 +46,6 @@ describe('LoggerWatcher', () => {
 
     it('does not report a leak when many loggers listen to its events', () => {
         const warn = sinon.stub(console, 'warn');
-        const watcher = new LoggerWatcher();
         const levels: string[] = [];
         let configChanges = 0;
         for (let i = 0; i < 300; i++) {
@@ -41,5 +60,58 @@ describe('LoggerWatcher', () => {
         expect(warn.called).to.be.false;
         expect(levels).to.have.length(300);
         expect(configChanges).to.equal(300);
+    });
+
+    it('delivers a level change only to the listeners of that logger name', () => {
+        const foo = new RecordingListener();
+        const otherFoo = new RecordingListener();
+        const bar = new RecordingListener();
+        watcher.watchLogger('foo', foo);
+        watcher.watchLogger('foo', otherFoo);
+        watcher.watchLogger('bar', bar);
+
+        watcher.getLoggerClient().onLogLevelChanged({ loggerName: 'foo', newLogLevel: LogLevel.DEBUG });
+
+        expect(foo.levels).to.deep.equal([LogLevel.DEBUG]);
+        expect(otherFoo.levels).to.deep.equal([LogLevel.DEBUG]);
+        expect(bar.levels).to.be.empty;
+    });
+
+    it('delivers a config change to all listeners', () => {
+        const foo = new RecordingListener();
+        const bar = new RecordingListener();
+        watcher.watchLogger('foo', foo);
+        watcher.watchLogger('bar', bar);
+
+        watcher.getLoggerClient().onLogConfigChanged();
+
+        expect(foo.configChanges).to.equal(1);
+        expect(bar.configChanges).to.equal(1);
+    });
+
+    it('stops delivering after the listener is disposed', () => {
+        const foo = new RecordingListener();
+        watcher.watchLogger('foo', foo).dispose();
+
+        const client = watcher.getLoggerClient();
+        client.onLogLevelChanged({ loggerName: 'foo', newLogLevel: LogLevel.DEBUG });
+        client.onLogConfigChanged();
+
+        expect(foo.levels).to.be.empty;
+        expect(foo.configChanges).to.equal(0);
+    });
+
+    it('still fires the public events', () => {
+        const levelEvents: string[] = [];
+        let configEvents = 0;
+        watcher.onLogLevelChanged(event => levelEvents.push(event.loggerName));
+        watcher.onLogConfigChanged(() => configEvents++);
+
+        const client = watcher.getLoggerClient();
+        client.onLogLevelChanged({ loggerName: 'foo', newLogLevel: LogLevel.DEBUG });
+        client.onLogConfigChanged();
+
+        expect(levelEvents).to.deep.equal(['foo']);
+        expect(configEvents).to.equal(1);
     });
 });
