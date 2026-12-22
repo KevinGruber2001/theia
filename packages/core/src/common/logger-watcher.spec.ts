@@ -16,6 +16,7 @@
 
 import { expect } from 'chai';
 import * as sinon from 'sinon';
+import { Event } from './event.js';
 import { LoggerLevelListener, LoggerWatcher } from './logger-watcher.js';
 import { LogLevel } from './logger-protocol.js';
 
@@ -44,22 +45,27 @@ describe('LoggerWatcher', () => {
         sinon.restore();
     });
 
-    it('does not report a leak when many loggers listen to its events', () => {
+    it('does not report a leak when many loggers watch their names', () => {
         const warn = sinon.stub(console, 'warn');
-        const levels: string[] = [];
-        let configChanges = 0;
+        const listeners: RecordingListener[] = [];
         for (let i = 0; i < 300; i++) {
-            watcher.onLogLevelChanged(event => levels.push(event.loggerName));
-            watcher.onLogConfigChanged(() => configChanges++);
+            const listener = new RecordingListener();
+            watcher.watchLogger(`logger-${i}`, listener);
+            listeners.push(listener);
         }
 
         const client = watcher.getLoggerClient();
-        client.onLogLevelChanged({ loggerName: 'test', newLogLevel: 10 });
+        client.onLogLevelChanged({ loggerName: 'logger-7', newLogLevel: LogLevel.DEBUG });
         client.onLogConfigChanged();
 
         expect(warn.called).to.be.false;
-        expect(levels).to.have.length(300);
-        expect(configChanges).to.equal(300);
+        expect(listeners.filter(listener => listener.levels.length > 0)).to.deep.equal([listeners[7]]);
+        expect(listeners.every(listener => listener.configChanges === 1)).to.be.true;
+    });
+
+    it('keeps the leak check enabled on its events', () => {
+        expect(Event.getMaxListeners(watcher.onLogLevelChanged)).to.be.greaterThan(0);
+        expect(Event.getMaxListeners(watcher.onLogConfigChanged)).to.be.greaterThan(0);
     });
 
     it('delivers a level change only to the listeners of that logger name', () => {

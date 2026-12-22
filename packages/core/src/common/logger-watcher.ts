@@ -82,12 +82,9 @@ export class LoggerWatcher {
     }
 
     /**
-     * Every logger listens to the watcher events for the lifetime of the application, one logger per name.
-     * The listener count grows with the number of named loggers rather than over time, so the leak warning is disabled.
+     * Loggers register with {@link watchLogger} rather than listening to these events, so the leak check stays enabled.
      */
     protected createLoggerEmitter<T>(): Emitter<T> {
-        const emitter = new Emitter<T>();
-        Event.setMaxListeners(emitter.event, 0);
-        return emitter;
+        return new Emitter<T>();
     }
 }
