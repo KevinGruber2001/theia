@@ -42,13 +42,23 @@ export class LoggerWatcher {
         return {
             onLogLevelChanged: event => {
                 this.onLogLevelChangedEmitter.fire(event);
-                this.listeners.get(event.loggerName)?.forEach(listener => listener.onLogLevelChanged(event.newLogLevel));
+                this.listeners.get(event.loggerName)?.forEach(listener => this.notify(() => listener.onLogLevelChanged(event.newLogLevel)));
             },
             onLogConfigChanged: () => {
                 this.onLogConfigChangedEmitter.fire();
-                this.listeners.forEach(listeners => listeners.forEach(listener => listener.onLogConfigChanged()));
+                this.listeners.forEach(listeners => listeners.forEach(listener => this.notify(() => listener.onLogConfigChanged())));
             },
         };
+    }
+
+    protected notify(call: () => void): void {
+        try {
+            call();
+        } catch (error) {
+            // Every Logger depends on this watcher, so an ILogger cannot be injected here.
+            // eslint-disable-next-line @theia/named-logger-check
+            console.error(error);
+        }
     }
 
     /**

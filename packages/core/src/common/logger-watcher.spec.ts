@@ -95,6 +95,25 @@ describe('LoggerWatcher', () => {
         expect(bar.configChanges).to.equal(1);
     });
 
+    it('notifies the other listeners when one of them throws', () => {
+        const error = sinon.stub(console, 'error');
+        const failing: LoggerLevelListener = {
+            onLogLevelChanged: () => { throw new Error('level'); },
+            onLogConfigChanged: () => { throw new Error('config'); }
+        };
+        const foo = new RecordingListener();
+        watcher.watchLogger('foo', failing);
+        watcher.watchLogger('foo', foo);
+
+        const client = watcher.getLoggerClient();
+        client.onLogLevelChanged({ loggerName: 'foo', newLogLevel: LogLevel.DEBUG });
+        client.onLogConfigChanged();
+
+        expect(foo.levels).to.deep.equal([LogLevel.DEBUG]);
+        expect(foo.configChanges).to.equal(1);
+        expect(error.callCount).to.equal(2);
+    });
+
     it('stops delivering after the listener is disposed', () => {
         const foo = new RecordingListener();
         watcher.watchLogger('foo', foo).dispose();
